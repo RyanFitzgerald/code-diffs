@@ -234,6 +234,27 @@ fn get_diff(root: String, path: String, old_path: Option<String>, status: String
     git_str(&root, &args)
 }
 
+/// Full current content of a changed file, used to expand unchanged context
+/// around diff hunks. Errors on binary or oversized files; callers then
+/// simply get no expansion UI.
+#[tauri::command]
+fn get_file_lines(root: String, path: String) -> Result<Vec<String>, String> {
+    let full = Path::new(&root).join(&path);
+    let bytes = std::fs::read(&full).map_err(|e| format!("cannot read {path}: {e}"))?;
+    if bytes.len() > 5_000_000 {
+        return Err("file too large for context expansion".to_string());
+    }
+    if bytes.iter().take(8000).any(|b| *b == 0) {
+        return Err("binary file".to_string());
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let mut lines: Vec<String> = text.split('\n').map(|s| s.to_string()).collect();
+    if lines.last().map(|l| l.is_empty()).unwrap_or(false) {
+        lines.pop(); // trailing newline produces one phantom empty line
+    }
+    Ok(lines)
+}
+
 /// Repo candidates from CLI args, falling back to the process working directory.
 #[tauri::command]
 fn startup_paths() -> Vec<String> {
@@ -256,6 +277,7 @@ fn main() {
             resolve_repo,
             get_changes,
             get_diff,
+            get_file_lines,
             startup_paths
         ])
         .run(tauri::generate_context!())

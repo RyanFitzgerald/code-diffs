@@ -51,9 +51,10 @@
   --purple: #ab7df8;
 }
 
-/* Shiki dual-theme: dark mode reads the per-token variable. */
-[data-theme="dark"] .code span {
-  color: var(--shiki-dark, inherit);
+/* Shiki dual-theme: dark mode reads the per-token variable. The token color
+   is an inline style, so overriding it needs !important. */
+[data-theme="dark"] td.code .tok {
+  color: var(--shiki-dark, inherit) !important;
 }
 
 * {
@@ -471,6 +472,25 @@ tr.hunk td {
   font-size: 12px;
   padding: 3px 12px;
   user-select: none;
+}
+
+.expand-btn {
+  border: none;
+  background: none;
+  color: var(--hunk-text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0 8px 0 0;
+  vertical-align: middle;
+}
+
+.expand-btn:hover {
+  color: var(--accent);
+}
+
+.gap-note {
+  color: var(--muted);
 }
 
 /* ---------------------------------------------------------------- misc */

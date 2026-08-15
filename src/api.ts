@@ -37,6 +37,10 @@ export function getDiff(root: string, file: FileChange): Promise<string> {
   });
 }
 
+export function getFileLines(root: string, path: string): Promise<string[]> {
+  return invoke("get_file_lines", { root, path });
+}
+
 export function startupPaths(): Promise<string[]> {
   return invoke("startup_paths");
 }

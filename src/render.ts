@@ -1,5 +1,5 @@
 import type { ThemedToken } from "shiki";
-import type { FileRows, Range, DiffLine } from "./diff";
+import type { FileRows, Range, DiffLine, GapInfo } from "./diff";
 import { tokenStyle } from "./highlight";
 
 export type ViewMode = "split" | "unified";
@@ -56,7 +56,7 @@ function renderCode(
 
 function span(content: string, style: string, emphasized: boolean): string {
   if (content === "") return "";
-  const cls = emphasized ? ' class="wd"' : "";
+  const cls = emphasized ? ' class="tok wd"' : ' class="tok"';
   const st = style ? ` style="${style}"` : "";
   return `<span${cls}${st}>${escapeHtml(content)}</span>`;
 }
@@ -75,27 +75,50 @@ function sideTokens(
 
 const KIND_CLASS = { context: "ctx", add: "add", del: "del" } as const;
 
+/** Hunk header row, with an expand-up control when unchanged lines are hidden above. */
+function hunkRow(header: string, hunkIdx: number, cols: number, gaps: GapInfo | null): string {
+  const remaining = gaps?.ups[hunkIdx] ?? 0;
+  const btn =
+    remaining > 0
+      ? `<button class="expand-btn" data-dir="up" data-hunk="${hunkIdx}" ` +
+        `title="Show ${Math.min(20, remaining)} more lines">⇡</button>`
+      : "";
+  return `<tr class="hunk"><td colspan="${cols}">${btn}${escapeHtml(header)}</td></tr>`;
+}
+
+function bottomRow(cols: number, gaps: GapInfo | null): string {
+  if (!gaps || gaps.bottom <= 0) return "";
+  return (
+    `<tr class="hunk"><td colspan="${cols}">` +
+    `<button class="expand-btn" data-dir="down" data-hunk="-1" ` +
+    `title="Show ${Math.min(20, gaps.bottom)} more lines">⇣</button>` +
+    `<span class="gap-note">${gaps.bottom} unchanged lines below</span></td></tr>`
+  );
+}
+
 export function renderFileBody(
   rows: FileRows,
   view: ViewMode,
   leftToks: ThemedToken[][] | null,
   rightToks: ThemedToken[][] | null,
+  gaps: GapInfo | null,
 ): string {
   return view === "split"
-    ? renderSplit(rows, leftToks, rightToks)
-    : renderUnified(rows, leftToks, rightToks);
+    ? renderSplit(rows, leftToks, rightToks, gaps)
+    : renderUnified(rows, leftToks, rightToks, gaps);
 }
 
 function renderSplit(
   rows: FileRows,
   leftToks: ThemedToken[][] | null,
   rightToks: ThemedToken[][] | null,
+  gaps: GapInfo | null,
 ): string {
   let html =
     '<table class="diff split"><colgroup><col class="c-num"><col class="c-code">' +
     '<col class="c-num"><col class="c-code"></colgroup><tbody>';
-  for (const hunk of rows.hunks) {
-    html += `<tr class="hunk"><td colspan="4">${escapeHtml(hunk.header)}</td></tr>`;
+  for (const [i, hunk] of rows.hunks.entries()) {
+    html += hunkRow(hunk.header, i, 4, gaps);
     for (const row of hunk.split) {
       html += "<tr>";
       html += sideCells(row.left, "left", row.leftEmph, leftToks, rightToks);
@@ -103,7 +126,7 @@ function renderSplit(
       html += "</tr>";
     }
   }
-  return html + "</tbody></table>";
+  return html + bottomRow(4, gaps) + "</tbody></table>";
 }
 
 function sideCells(
@@ -130,12 +153,13 @@ function renderUnified(
   rows: FileRows,
   leftToks: ThemedToken[][] | null,
   rightToks: ThemedToken[][] | null,
+  gaps: GapInfo | null,
 ): string {
   let html =
     '<table class="diff unified"><colgroup><col class="c-num"><col class="c-num">' +
     '<col class="c-code"></colgroup><tbody>';
-  for (const hunk of rows.hunks) {
-    html += `<tr class="hunk"><td colspan="3">${escapeHtml(hunk.header)}</td></tr>`;
+  for (const [i, hunk] of rows.hunks.entries()) {
+    html += hunkRow(hunk.header, i, 3, gaps);
     for (const row of hunk.unified) {
       const line = row.line;
       const cls = KIND_CLASS[line.kind];
@@ -152,5 +176,5 @@ function renderUnified(
         `<td class="code ${cls}"><span class="marker">${marker}</span>${code}</td></tr>`;
     }
   }
-  return html + "</tbody></table>";
+  return html + bottomRow(3, gaps) + "</tbody></table>";
 }

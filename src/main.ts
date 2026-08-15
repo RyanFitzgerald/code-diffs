@@ -2,7 +2,16 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import type { ThemedToken } from "shiki";
 import * as api from "./api";
 import type { FileChange } from "./api";
-import { parseUnifiedDiff, buildRows, type FileRows } from "./diff";
+import {
+  parseUnifiedDiff,
+  buildRows,
+  applyExpansions,
+  gapInfo,
+  type FileRows,
+  type ParsedDiff,
+  type Expansions,
+  type GapInfo,
+} from "./diff";
 import { langForPath, tokenizeLines } from "./highlight";
 import { renderFileBody, type ViewMode } from "./render";
 import { buildTree, type TreeDir } from "./tree";
@@ -12,7 +21,13 @@ type Theme = "auto" | "light" | "dark";
 
 interface FileUi {
   collapsed: boolean;
-  rendered: boolean;
+  /** In-flight or completed diff load; reset to null on failure. */
+  loadPromise: Promise<void> | null;
+  parsed: ParsedDiff | null;
+  /** Current (new-side) file content, when readable; enables context expansion. */
+  fileLines: string[] | null;
+  exp: Expansions;
+  gaps: GapInfo | null;
   rows: FileRows | null;
   leftToks: ThemedToken[][] | null;
   rightToks: ThemedToken[][] | null;
@@ -141,7 +156,11 @@ function fileUi(tab: Tab, f: FileChange): FileUi {
   if (!ui) {
     ui = {
       collapsed: f.additions + f.deletions > LARGE_DIFF,
-      rendered: false,
+      loadPromise: null,
+      parsed: null,
+      fileLines: null,
+      exp: { up: [], bottom: 0 },
+      gaps: null,
       rows: null,
       leftToks: null,
       rightToks: null,
@@ -350,7 +369,7 @@ function buildCard(tab: Tab, file: FileChange): HTMLElement {
     ui.collapsed = !ui.collapsed;
     card.classList.toggle("collapsed", ui.collapsed);
     chev.textContent = ui.collapsed ? "▸" : "▾";
-    if (!ui.collapsed && !ui.rendered) void fillBody(tab, file, card);
+    if (!ui.collapsed) void fillBody(tab, file, card);
   });
 
   card.appendChild(header);
@@ -359,42 +378,94 @@ function buildCard(tab: Tab, file: FileChange): HTMLElement {
   return card;
 }
 
-async function fillBody(tab: Tab, file: FileChange, card: HTMLElement): Promise<void> {
-  const ui = fileUi(tab, file);
-  const body = card.querySelector(".file-body") as HTMLElement;
-  if (ui.rendered) return;
-  ui.rendered = true;
+/** Rebuild rows, tokens, and gap info from the parsed diff plus expansions. */
+async function computeRows(file: FileChange, ui: FileUi): Promise<void> {
+  const expanded = ui.fileLines
+    ? applyExpansions(ui.parsed!, ui.fileLines, ui.exp)
+    : ui.parsed!;
+  const rows = buildRows(expanded);
+  const lang = langForPath(file.path);
+  [ui.leftToks, ui.rightToks] = await Promise.all([
+    tokenizeLines(rows.leftLines, lang),
+    tokenizeLines(rows.rightLines, lang),
+  ]);
+  ui.rows = rows;
+  ui.gaps = gapInfo(expanded, ui.fileLines);
+}
 
-  if (file.binary) {
+async function loadRows(tab: Tab, file: FileChange, ui: FileUi): Promise<void> {
+  const canExpand = file.status !== "D" && !file.binary;
+  const [text, fileLines] = await Promise.all([
+    api.getDiff(tab.root, file),
+    canExpand ? api.getFileLines(tab.root, file.path).catch(() => null) : Promise.resolve(null),
+  ]);
+  const parsed = parseUnifiedDiff(text);
+  if (parsed.binary) {
+    ui.binary = true;
+    return;
+  }
+  ui.parsed = parsed;
+  ui.fileLines = fileLines;
+  await computeRows(file, ui);
+}
+
+function paintBody(tab: Tab, file: FileChange, ui: FileUi, body: HTMLElement): void {
+  if (ui.binary) {
     body.innerHTML = `<div class="muted pad">Binary file — no text diff.</div>`;
     return;
   }
+  if (!ui.rows || ui.rows.hunks.length === 0) {
+    const msg = file.old_path
+      ? "File renamed — no content changes."
+      : "No content changes (mode or whitespace only).";
+    body.innerHTML = `<div class="muted pad">${msg}</div>`;
+    return;
+  }
+  body.innerHTML = renderFileBody(ui.rows, state.view, ui.leftToks, ui.rightToks, ui.gaps);
+  body.querySelectorAll<HTMLElement>(".expand-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      void expandContext(tab, file, ui, body, btn.dataset.dir!, Number(btn.dataset.hunk));
+    });
+  });
+}
+
+async function expandContext(
+  tab: Tab,
+  file: FileChange,
+  ui: FileUi,
+  body: HTMLElement,
+  dir: string,
+  hunkIdx: number,
+): Promise<void> {
+  if (!ui.fileLines || !ui.gaps) return;
+  if (dir === "down") {
+    ui.exp.bottom += Math.min(20, ui.gaps.bottom);
+  } else {
+    ui.exp.up[hunkIdx] = (ui.exp.up[hunkIdx] ?? 0) + Math.min(20, ui.gaps.ups[hunkIdx]);
+  }
+  await computeRows(file, ui);
+  paintBody(tab, file, ui, body);
+}
+
+/**
+ * Render the diff into the given card body. Safe to call repeatedly and for
+ * re-created card elements: the expensive load runs once per file, every
+ * call paints the card it was given.
+ */
+async function fillBody(tab: Tab, file: FileChange, card: HTMLElement): Promise<void> {
+  const ui = fileUi(tab, file);
+  const body = card.querySelector(".file-body") as HTMLElement;
+
   try {
-    if (!ui.rows) {
-      const text = await api.getDiff(tab.root, file);
-      const parsed = parseUnifiedDiff(text);
-      if (parsed.binary) {
-        ui.binary = true;
-        body.innerHTML = `<div class="muted pad">Binary file — no text diff.</div>`;
-        return;
-      }
-      ui.rows = buildRows(parsed);
-      const lang = langForPath(file.path);
-      [ui.leftToks, ui.rightToks] = await Promise.all([
-        tokenizeLines(ui.rows.leftLines, lang),
-        tokenizeLines(ui.rows.rightLines, lang),
-      ]);
-    }
-    if (ui.rows.hunks.length === 0) {
-      body.innerHTML = `<div class="muted pad">No content changes (mode or whitespace only).</div>`;
-      return;
-    }
-    body.innerHTML = renderFileBody(ui.rows, state.view, ui.leftToks, ui.rightToks);
+    if (!ui.binary && !ui.loadPromise) ui.loadPromise = loadRows(tab, file, ui);
+    if (ui.loadPromise) await ui.loadPromise;
   } catch (e) {
-    ui.rendered = false;
+    ui.loadPromise = null;
     body.innerHTML = `<div class="error pad"></div>`;
     (body.firstChild as HTMLElement).textContent = String(e);
+    return;
   }
+  paintBody(tab, file, ui, body);
 }
 
 /** Re-render already-materialized bodies after a view-mode switch. */
@@ -405,13 +476,9 @@ function rerenderBodies(): void {
     .querySelectorAll<HTMLElement>(".file-card")
     .forEach((card) => {
       const ui = tab.fileUi.get(card.dataset.path!);
-      if (ui?.rendered && ui.rows && ui.rows.hunks.length > 0) {
-        (card.querySelector(".file-body") as HTMLElement).innerHTML = renderFileBody(
-          ui.rows,
-          state.view,
-          ui.leftToks,
-          ui.rightToks,
-        );
+      const file = tab.files.find((f) => f.path === card.dataset.path);
+      if (ui?.rows && ui.rows.hunks.length > 0 && file) {
+        paintBody(tab, file, ui, card.querySelector(".file-body") as HTMLElement);
       }
     });
 }

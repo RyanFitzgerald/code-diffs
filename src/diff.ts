@@ -15,7 +15,21 @@ export interface DiffLine {
 
 export interface Hunk {
   header: string;
+  oldStart: number;
+  newStart: number;
   lines: DiffLine[];
+}
+
+/** Lines of unchanged context revealed per hunk (above it) and after the last hunk. */
+export interface Expansions {
+  up: number[];
+  bottom: number;
+}
+
+/** Remaining expandable lines per hunk (above it) and below the last hunk. */
+export interface GapInfo {
+  ups: number[];
+  bottom: number;
 }
 
 export interface ParsedDiff {
@@ -40,7 +54,7 @@ export function parseUnifiedDiff(text: string): ParsedDiff {
     if (m) {
       oldNo = parseInt(m[1], 10);
       newNo = parseInt(m[3], 10);
-      cur = { header: raw, lines: [] };
+      cur = { header: raw, oldStart: oldNo, newStart: newNo, lines: [] };
       hunks.push(cur);
       continue;
     }
@@ -63,6 +77,65 @@ export function parseUnifiedDiff(text: string): ParsedDiff {
     // because we only ever parse a single file's diff.
   }
   return { hunks, binary };
+}
+
+function newEnd(h: Hunk): number {
+  return h.newStart + h.lines.filter((l) => l.kind !== "del").length - 1;
+}
+
+function contextLine(oldNo: number, newNo: number, text: string): DiffLine {
+  return { kind: "context", text, oldNo, newNo, leftIdx: null, rightIdx: null };
+}
+
+/**
+ * Return a copy of the diff with revealed unchanged lines merged into the
+ * hunks. `fileLines` is the file's current (new-side) content; gaps between
+ * hunks are identical on both sides, so old-side numbers follow from the
+ * per-hunk offset.
+ */
+export function applyExpansions(
+  diff: ParsedDiff,
+  fileLines: string[],
+  exp: Expansions,
+): ParsedDiff {
+  const hunks: Hunk[] = [];
+  for (const [i, hunk] of diff.hunks.entries()) {
+    const delta = hunk.oldStart - hunk.newStart;
+    const prevEnd = i === 0 ? 0 : newEnd(hunks[i - 1]);
+    const gap = hunk.newStart - prevEnd - 1;
+    const k = Math.min(exp.up[i] ?? 0, gap);
+    const revealed: DiffLine[] = [];
+    for (let n = hunk.newStart - k; n < hunk.newStart; n++) {
+      revealed.push(contextLine(n + delta, n, fileLines[n - 1] ?? ""));
+    }
+    hunks.push({
+      header: hunk.header,
+      oldStart: hunk.oldStart - k,
+      newStart: hunk.newStart - k,
+      lines: [...revealed, ...hunk.lines],
+    });
+  }
+  const last = hunks[hunks.length - 1];
+  if (last && exp.bottom > 0) {
+    const lastNew = newEnd(last);
+    const lastOld = last.oldStart + last.lines.filter((l) => l.kind !== "add").length - 1;
+    const delta = lastOld - lastNew;
+    const k = Math.min(exp.bottom, fileLines.length - lastNew);
+    for (let n = lastNew + 1; n <= lastNew + k; n++) {
+      last.lines.push(contextLine(n + delta, n, fileLines[n - 1] ?? ""));
+    }
+  }
+  return { hunks, binary: diff.binary };
+}
+
+/** How many unchanged lines could still be revealed around each hunk. */
+export function gapInfo(diff: ParsedDiff, fileLines: string[] | null): GapInfo | null {
+  if (!fileLines || diff.hunks.length === 0) return null;
+  const ups = diff.hunks.map((h, i) => {
+    const prevEnd = i === 0 ? 0 : newEnd(diff.hunks[i - 1]);
+    return h.newStart - prevEnd - 1;
+  });
+  return { ups, bottom: Math.max(0, fileLines.length - newEnd(diff.hunks[diff.hunks.length - 1])) };
 }
 
 export interface SplitRow {
