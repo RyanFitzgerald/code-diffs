@@ -4,6 +4,8 @@
 use serde::Serialize;
 use std::path::Path;
 use std::process::Command;
+use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+use tauri::Emitter;
 
 /// SHA of git's well-known empty tree, used as a diff base when HEAD does not exist yet.
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -273,6 +275,49 @@ fn startup_paths() -> Vec<String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let open = MenuItemBuilder::with_id("open-repo", "Open Repository…")
+                .accelerator("CmdOrCtrl+O")
+                .build(app)?;
+            // On macOS the first submenu is the application menu.
+            let app_menu = SubmenuBuilder::new(app, "Code Diffs")
+                .about(None)
+                .separator()
+                .hide()
+                .hide_others()
+                .show_all()
+                .separator()
+                .quit()
+                .build()?;
+            let file_menu = SubmenuBuilder::new(app, "File")
+                .item(&open)
+                .separator()
+                .close_window()
+                .build()?;
+            let edit_menu = SubmenuBuilder::new(app, "Edit")
+                .undo()
+                .redo()
+                .separator()
+                .cut()
+                .copy()
+                .paste()
+                .select_all()
+                .build()?;
+            let window_menu = SubmenuBuilder::new(app, "Window")
+                .minimize()
+                .fullscreen()
+                .build()?;
+            let menu = MenuBuilder::new(app)
+                .items(&[&app_menu, &file_menu, &edit_menu, &window_menu])
+                .build()?;
+            app.set_menu(menu)?;
+            Ok(())
+        })
+        .on_menu_event(|app, event| {
+            if event.id() == "open-repo" {
+                let _ = app.emit("menu-open-repo", ());
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             resolve_repo,
             get_changes,

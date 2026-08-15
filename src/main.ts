@@ -1,4 +1,5 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { listen } from "@tauri-apps/api/event";
 import type { ThemedToken } from "shiki";
 import * as api from "./api";
 import type { FileChange } from "./api";
@@ -522,6 +523,9 @@ function wireToolbar(): void {
     const tab = activeTab();
     if (tab) void refreshTab(tab, false);
   });
+
+  // File → Open Repository… (native menu, wired from Rust).
+  listen("menu-open-repo", () => void pickRepo()).catch(() => {});
 }
 
 // ---------------------------------------------------------------- startup
