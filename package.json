@@ -2,6 +2,8 @@
   "name": "code-diffs",
   "private": true,
   "version": "0.1.0",
+  "description": "A tiny desktop viewer for uncommitted git changes — GitHub-style diffs for keeping an eye on AI coding agents",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",

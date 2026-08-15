@@ -2,6 +2,7 @@
 name = "code-diffs"
 version = "0.1.0"
 description = "A lightweight git diff viewer"
+license = "MIT"
 edition = "2021"
 
 [build-dependencies]
