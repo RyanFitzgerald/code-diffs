@@ -1,0 +1,26 @@
+{
+  "name": "code-diffs",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.9.0",
+    "@tauri-apps/plugin-dialog": "^2.4.2",
+    "diff": "^8.0.2",
+    "shiki": "^3.13.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.6",
+    "typescript": "^5.9.2",
+    "vite": "^7.1.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}

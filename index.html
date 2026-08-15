@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Code Diffs</title>
+  </head>
+  <body>
+    <div id="app">
+      <header id="topbar">
+        <div id="tabs"></div>
+        <button id="add-repo" class="icon-btn" title="Open repository">＋</button>
+        <div class="spacer"></div>
+        <div id="toolbar">
+          <button id="view-toggle" class="btn small" title="Toggle split / unified"></button>
+          <button id="refresh" class="btn small" title="Refresh">↻</button>
+          <button id="theme-toggle" class="btn small" title="Theme"></button>
+        </div>
+      </header>
+      <main id="content">
+        <aside id="sidebar">
+          <div id="branch"></div>
+          <div class="filter-box">
+            <input id="filter" type="text" placeholder="Filter files…" spellcheck="false" />
+          </div>
+          <div id="tree"></div>
+        </aside>
+        <section id="diffs"></section>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
