@@ -301,12 +301,17 @@ body {
 
 .chev {
   color: var(--muted);
-  font-size: 10px;
-  width: 10px;
+  font-size: 14px;
+  line-height: 1;
+  width: 12px;
+  text-align: center;
+  display: inline-block;
+  transform: rotate(90deg);
+  transition: transform 0.08s ease;
 }
 
-.dir-icon {
-  color: var(--muted);
+.dir.closed > .dir-row .chev {
+  transform: rotate(0deg);
 }
 
 .dir-name {

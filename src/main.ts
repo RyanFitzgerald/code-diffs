@@ -262,16 +262,13 @@ function renderDir(dir: TreeDir, isRoot: boolean): HTMLElement {
   if (!isRoot) {
     const header = document.createElement("div");
     header.className = "dir-row";
-    header.innerHTML = `<span class="chev">▾</span><span class="dir-icon">🗀</span>`;
+    header.innerHTML = `<span class="chev">›</span>`;
     const label = document.createElement("span");
     label.className = "dir-name";
     label.textContent = dir.name;
     header.appendChild(label);
     box.appendChild(header);
-    header.addEventListener("click", () => {
-      box.classList.toggle("closed");
-      header.querySelector(".chev")!.textContent = box.classList.contains("closed") ? "▸" : "▾";
-    });
+    header.addEventListener("click", () => box.classList.toggle("closed"));
   }
 
   const children = document.createElement("div");
